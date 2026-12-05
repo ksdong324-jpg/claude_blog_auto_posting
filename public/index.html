@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e8432a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="사진 블로그">
+<title>사진 블로그 작성기</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&family=Gowun+Batang:wght@400;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1>사진 블로그 작성기</h1>
+  <p>사진을 올리면 상황에 맞는 글을 쓰고, 틀린 부분은 설명해 주면 다시 고쳐 씁니다.</p>
+</header>
+
+<main class="wrap">
+  <section class="col l">
+    <div class="tray">
+      <div class="trayHead"><h2>사진</h2><span id="count">0 / 20</span></div>
+      <label class="drop" id="drop" for="file">사진 고르기<small>끌어다 놓아도 돼요 · 최대 20장</small></label>
+      <input id="file" type="file" accept="image/*" multiple hidden>
+      <div class="thumbs" id="thumbs"></div>
+      <p class="note trayNote" id="faceNote" hidden></p>
+    </div>
+
+    <div class="panel">
+      <div class="sw">
+        <div><b>얼굴 자동 블러</b><small>노란 상자를 누르면 그 얼굴만 끄고, 빈 곳을 누르면 블러를 추가해요. 얼굴 인식은 이 기기 안에서만 해요.</small></div>
+        <button class="tog" id="mos" role="switch" aria-checked="false" aria-label="얼굴 자동 블러"></button>
+      </div>
+      <div id="strW" hidden>
+        <label class="t" for="str">흐림 정도</label>
+        <input id="str" type="range" min="1" max="5" value="3">
+      </div>
+    </div>
+
+    <div class="panel">
+      <div>
+        <label class="t" for="memo">메모 <span class="sub">(선택)</span></label>
+        <textarea id="memo" rows="3" placeholder="예: 토요일에 친구랑 성수동 카페, 딸기 케이크가 맛있었음"></textarea>
+      </div>
+      <div><span class="t">글 종류</span><div class="chips" id="kind"></div></div>
+      <div><span class="t">말투</span><div class="chips" id="tone"></div></div>
+      <div><span class="t">분량</span><div class="chips" id="len"></div></div>
+      <div id="pwW" hidden>
+        <label class="t" for="pw">앱 암호</label>
+        <input id="pw" type="password" autocomplete="current-password">
+      </div>
+      <div class="row">
+        <button class="btn" id="gen">글 쓰기</button>
+        <button class="btn ghost" id="stop" hidden>멈추기</button>
+      </div>
+      <p class="note" id="status" role="status"></p>
+    </div>
+  </section>
+
+  <section class="col r" id="right">
+    <div class="sticky col">
+      <article class="post" id="post" aria-live="polite"></article>
+      <div class="row">
+        <button class="btn ghost" id="copy">글 복사</button>
+        <button class="btn ghost" id="save" hidden>블러 사진 저장</button>
+        <span class="note" id="actNote"></span>
+      </div>
+      <div class="fix">
+        <h2>실제와 다른 부분이 있나요?</h2>
+        <textarea id="fix" rows="3" placeholder="예: 같이 간 사람은 친구가 아니라 동생이에요. 케이크는 딸기가 아니라 무화과였어요."></textarea>
+        <div class="row">
+          <button class="btn" id="redo">설명 반영해서 다시 쓰기</button>
+          <button class="btn ghost" id="again">같은 조건으로 새로 쓰기</button>
+        </div>
+        <div><span class="note">버전</span><div class="vers" id="vers"></div></div>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

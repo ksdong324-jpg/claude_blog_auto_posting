@@ -71,37 +71,56 @@ async function addFiles(list) {
   if (mosaic) scanAll();
 }
 
-// 캔버스 blur 필터를 쓸 수 있는지 (오래된 사파리는 못 씀 → 줄였다 키우는 방식으로 흐리게)
-const CAN_FILTER = (() => { try { const g = document.createElement("canvas").getContext("2d"); g.filter = "blur(2px)"; return g.filter === "blur(2px)"; } catch (e) { return false; } })();
+// 임시 캔버스는 몇 개만 만들어 다시 쓰고, 다 쓰면 크기를 1로 줄여 메모리를 돌려준다
+// (아이폰 사파리는 캔버스 메모리 한도가 작아서, 매번 새로 만들면 어느 순간 그리기가 조용히 실패한다)
 function canvas(w, h) { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+const scratch = {};
+function sc(name, w, h) { const c = scratch[name] || (scratch[name] = document.createElement("canvas")); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }
+function releaseScratch() { for (const c of Object.values(scratch)) { c.width = 1; c.height = 1; } }
 
-// src의 (x,y,w,h) 영역을 반지름 r로 흐리게 한 w×h 캔버스. 가장자리가 비지 않게 주변까지 함께 흐린다.
+// 캔버스 blur 필터가 실제로 그려지는지 픽셀로 확인 (값만 받아들이고 실제로는 무시하는 브라우저가 있다)
+let canFilter = null;
+function filterWorks() {
+  if (canFilter !== null) return canFilter;
+  try {
+    const s = canvas(24, 24), g = s.getContext("2d");
+    g.fillStyle = "#000"; g.fillRect(0, 0, 24, 24); g.fillStyle = "#fff"; g.fillRect(11, 11, 2, 2);
+    const d = canvas(24, 24), dg = d.getContext("2d");
+    dg.filter = "blur(3px)"; dg.drawImage(s, 0, 0); dg.filter = "none";
+    const v = dg.getImageData(8, 12, 1, 1).data[0];   // 점에서 3px 떨어진 곳: 흐려졌다면 회색
+    canFilter = v > 0 && v < 255;
+    s.width = s.height = d.width = d.height = 1;
+  } catch (e) { canFilter = false; }
+  return canFilter;
+}
+
+// src의 (x,y,w,h) 영역을 반지름 r로 흐리게 해서 scratch "patch"(w×h)에 담아 돌려준다. 주변까지 함께 흐려 가장자리가 비지 않게 한다.
 function blurRegion(src, x, y, w, h, r) {
   const m = Math.ceil(r * 2.5);
   const ax = Math.max(0, Math.floor(x - m)), ay = Math.max(0, Math.floor(y - m));
   const bx = Math.min(src.width, Math.ceil(x + w + m)), by = Math.min(src.height, Math.ceil(y + h + m));
-  const a = canvas(bx - ax, by - ay);
-  const ag = a.getContext("2d");
-  if (CAN_FILTER) {
-    ag.filter = `blur(${r}px)`;
-    ag.drawImage(src, ax, ay, a.width, a.height, 0, 0, a.width, a.height);
-    ag.filter = `blur(${r * .6}px)`; // 두 번 흐려 더 부드럽게
-    ag.drawImage(a, 0, 0);
-    ag.filter = "none";
+  const aw = bx - ax, ah = by - ay;
+  const a = sc("a", aw, ah), ag = a.getContext("2d");
+  if (filterWorks()) {
+    const b = sc("b", aw, ah), bg = b.getContext("2d");
+    bg.filter = `blur(${r}px)`; bg.drawImage(src, ax, ay, aw, ah, 0, 0, aw, ah); bg.filter = "none";
+    ag.filter = `blur(${r * .6}px)`; ag.drawImage(b, 0, 0); ag.filter = "none";   // 두 번 흐려 더 부드럽게
   } else {
     // 크게 줄였다가 단계적으로 키우면 부드럽게 번진 블러가 된다
     const s = Math.max(3, r * 1.3);
-    let cur = canvas(a.width / s, a.height / s);
-    const cg = cur.getContext("2d"); cg.imageSmoothingQuality = "high";
-    cg.drawImage(src, ax, ay, a.width, a.height, 0, 0, cur.width, cur.height);
+    let cur = sc("p0", aw / s, ah / s);
+    let cg = cur.getContext("2d"); cg.imageSmoothingEnabled = true; cg.imageSmoothingQuality = "high";
+    cg.drawImage(src, ax, ay, aw, ah, 0, 0, cur.width, cur.height);
+    let flip = 1;
     for (let d = s / 2; d > 1.5; d /= 2) {
-      const nx = canvas(a.width / d, a.height / d), ng = nx.getContext("2d");
-      ng.imageSmoothingQuality = "high"; ng.drawImage(cur, 0, 0, nx.width, nx.height); cur = nx;
+      const nx = sc("p" + flip, aw / d, ah / d), ng = nx.getContext("2d");
+      ng.imageSmoothingEnabled = true; ng.imageSmoothingQuality = "high";
+      ng.drawImage(cur, 0, 0, nx.width, nx.height); cur = nx; flip = 1 - flip;
     }
-    ag.imageSmoothingQuality = "high";
-    ag.drawImage(cur, 0, 0, a.width, a.height);
+    ag.imageSmoothingEnabled = true; ag.imageSmoothingQuality = "high";
+    ag.drawImage(cur, 0, 0, aw, ah);
   }
-  const out = canvas(w, h);
+  const out = sc("patch", w, h);
   out.getContext("2d").drawImage(a, x - ax, y - ay, w, h, 0, 0, out.width, out.height);
   return out;
 }
@@ -116,27 +135,30 @@ function paint(dst, src, p, k) {
   const amount = [.07, .1, .13, .17, .22][strength - 1];
   for (const f of p.faces) {
     if (!f.on) continue;
-    const fw = f.w * k, fh = f.h * k;
-    const cx = (f.x + f.w / 2) * k, cy = (f.y + f.h / 2) * k;
-    const rx = fw * .8, ry = fh * .9;              // 얼굴보다 넉넉한 타원 (머리선·턱까지)
-    const x = Math.max(0, cx - rx), y = Math.max(0, cy - ry);
-    const w = Math.min(dst.width, cx + rx) - x, h = Math.min(dst.height, cy + ry) - y;
-    if (w < 2 || h < 2) continue;
-    const r = Math.max(3, Math.max(fw, fh) * amount);
-    const patch = blurRegion(src, x, y, w, h, r);
-    // 타원 마스크: 안쪽 70%는 완전히 덮고, 바깥으로 갈수록 부드럽게 사라진다
-    const pg = patch.getContext("2d");
-    pg.globalCompositeOperation = "destination-in";
-    pg.save();
-    pg.translate(cx - x, cy - y);
-    pg.scale(rx, ry);
-    const grad = pg.createRadialGradient(0, 0, 0, 0, 0, 1);
-    grad.addColorStop(0, "#000"); grad.addColorStop(.7, "#000"); grad.addColorStop(1, "rgba(0,0,0,0)");
-    pg.fillStyle = grad;
-    pg.fillRect(-1, -1, 2, 2);
-    pg.restore();
-    g.drawImage(patch, x, y);
+    try {
+      const fw = f.w * k, fh = f.h * k;
+      const cx = (f.x + f.w / 2) * k, cy = (f.y + f.h / 2) * k;
+      const rx = fw * .8, ry = fh * .9;              // 얼굴보다 넉넉한 타원 (머리선·턱까지)
+      const x = Math.max(0, cx - rx), y = Math.max(0, cy - ry);
+      const w = Math.min(dst.width, cx + rx) - x, h = Math.min(dst.height, cy + ry) - y;
+      if (w < 2 || h < 2) continue;
+      const r = Math.max(3, Math.max(fw, fh) * amount);
+      const patch = blurRegion(src, x, y, w, h, r);
+      // 타원 마스크: 안쪽 70%는 완전히 덮고, 바깥으로 갈수록 부드럽게 사라진다
+      const pg = patch.getContext("2d");
+      pg.save();
+      pg.globalCompositeOperation = "destination-in";
+      pg.translate(cx - x, cy - y);
+      pg.scale(rx, ry);
+      const grad = pg.createRadialGradient(0, 0, 0, 0, 0, 1);
+      grad.addColorStop(0, "#000"); grad.addColorStop(.7, "#000"); grad.addColorStop(1, "rgba(0,0,0,0)");
+      pg.fillStyle = grad;
+      pg.fillRect(-1, -1, 2, 2);
+      pg.restore();
+      g.drawImage(patch, Math.round(x), Math.round(y), patch.width, patch.height);
+    } catch (e) { console.warn("blur failed", e); }
   }
+  releaseScratch();
 }
 function repaint(p) { paint(p.view, p.base, p, p.base.width / p.w); p.url = null; }
 
